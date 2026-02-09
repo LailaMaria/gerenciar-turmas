@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Gerador de Acesso por Turmas</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #e9f6fe;;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  margin: 0;
+}
+
+.container {
+  background: white;
+  padding: 30px;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+  width: 100%;
+  max-width: 550px;
+}
+
+h2 { text-align:center; }
+
+input[type="text"], input[type="file"], input[type="password"] {
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+}
+
+.linha-importar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.linha-importar input[type="file"] {
+  flex: 1; /* ocupa todo espaço disponível */
+  margin-bottom: 0;
+}
+
+.linha-importar button {
+  white-space: nowrap;
+  padding: 10px 14px;
+}
+
+
+button {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+  margin: 3px;
+}
+
+.add { background:#28a745; color:white; }
+.finish { background:#007bff; color:white; }
+.edit { background:#ffc107; }
+.remove { background:#dc3545; color:white; }
+.import { background:#6c757d; color:white; }
+
+ul { padding-left: 0; list-style:none; }
+
+li {
+  background:#f5f5f5;
+  padding:10px;
+  margin-bottom:8px;
+  border-radius:6px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+
+/* Mensagem flutuante */
+#statusMsg {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 20px;
+  border-radius: 6px;
+  font-weight: bold;
+  text-align: center;
+  z-index: 1000;
+  display: none;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h2>Gerenciamento de Turmas</h2>
+
+  <input type="text" id="codigoTurma" placeholder="Código da Turma">
+  <input type="text" id="linkTurma" placeholder="Link de Redirecionamento">
+
+  <button class="add" onclick="adicionarOuAtualizar()">Adicionar turma</button>
+  <button class="finish" onclick="finalizar()">Baixar arquivo</button>
+
+  <hr>
+
+  <div class="linha-importar">
+    <input type="file" id="importarArquivo" accept=".txt,.html">
+    <button class="import" onclick="importarTurmas()">Importar</button>
+  </div>
+
+
+  <h3>Turmas:</h3>
+  <ul id="lista"></ul>
+</div>
+
+<div id="statusMsg"></div>
+
+<!-- SCRIPT NO FINAL DO BODY -->
+<script>
+let turmas = [];
+let editandoIndex = null;
+
+function mostrarMsg(texto, tipo="ok") {
+  const msg = document.getElementById("statusMsg");
+  msg.innerText = texto;
+  msg.style.display = "block";
+
+  if (tipo === "erro") {
+    msg.style.background = "#ffd6d6";
+    msg.style.color = "#a30000";
+  } else {
+    msg.style.background = "#d6ffe0";
+    msg.style.color = "#006b2d";
+  }
+
+  setTimeout(() => {
+    msg.style.display = "none";
+  }, 3000);
+}
+
+function adicionarOuAtualizar() {
+  let codigo = document.getElementById("codigoTurma").value.trim();
+  let link = document.getElementById("linkTurma").value.trim();
+  if (!codigo || !link) return mostrarMsg("Preencha os dois campos.", "erro");
+
+  if (editandoIndex !== null) {
+    turmas[editandoIndex] = {codigo, link};
+    editandoIndex = null;
+  } else {
+    turmas.push({codigo, link});
+  }
+
+  document.getElementById("codigoTurma").value = "";
+  document.getElementById("linkTurma").value = "";
+  renderLista();
+}
+
+function renderLista() {
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  turmas.forEach((t, i) => {
+    let li = document.createElement("li");
+    li.innerHTML = `
+      <span><b>${t.codigo}</b><br><small>${t.link}</small></span>
+      <div>
+        <button class="edit" onclick="editarTurma(${i})">Editar</button>
+        <button class="remove" onclick="removerTurma(${i})">X</button>
+      </div>
+    `;
+    lista.appendChild(li);
+  });
+}
+
+function editarTurma(i) {
+  document.getElementById("codigoTurma").value = turmas[i].codigo;
+  document.getElementById("linkTurma").value = turmas[i].link;
+  editandoIndex = i;
+}
+
+function removerTurma(i) {
+  turmas.splice(i, 1);
+  renderLista();
+}
+
+function importarTurmas() {
+  const arquivo = document.getElementById("importarArquivo").files[0];
+  if (!arquivo) return mostrarMsg("Selecione um arquivo", "erro");
+
+  const leitor = new FileReader();
+
+  leitor.onload = function(e) {
+    const texto = e.target.result;
+
+    const inicio = texto.indexOf("var turmas");
+    if (inicio === -1) return mostrarMsg("Arquivo inválido", "erro");
+
+    const parte = texto.substring(inicio);
+    const abre = parte.indexOf("{");
+    const fecha = parte.indexOf("};");
+
+    if (abre === -1 || fecha === -1) return mostrarMsg("Não foi possível ler as turmas", "erro");
+
+    const conteudo = parte.substring(abre + 1, fecha).trim();
+
+    turmas = [];
+
+    const linhas = conteudo.split("\n");
+
+    linhas.forEach(linha => {
+      linha = linha.replace(",", "").trim();
+      if (!linha) return;
+
+      const primeiraAspa = linha.indexOf('"');
+      const segundaAspa = linha.indexOf('"', primeiraAspa + 1);
+      const terceiraAspa = linha.indexOf('"', segundaAspa + 1);
+      const quartaAspa = linha.indexOf('"', terceiraAspa + 1);
+
+      if (primeiraAspa === -1 || segundaAspa === -1 || terceiraAspa === -1 || quartaAspa === -1) return;
+
+      const codigo = linha.substring(primeiraAspa + 1, segundaAspa);
+      const link = linha.substring(terceiraAspa + 1, quartaAspa);
+
+      turmas.push({ codigo, link });
+    });
+
+    renderLista();
+    mostrarMsg("Turmas importadas!");
+  };
+
+  leitor.readAsText(arquivo);
+}
+
+function finalizar() {
+  if (!turmas.length) return mostrarMsg("Nenhuma turma cadastrada", "erro");
+
+  let mapa = turmas.map(t => `"${t.codigo}": "${t.link}"`).join(",\n      ");
+
+let conteudo = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Acesso por Código</title>
+
+<style>
+  
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #e9f6fe;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.card {
+  width: 100%;
+  padding: 0 16px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* INPUT */
+input {
+  width: 100%;
+  padding: 14px;
+  border-radius: 8px;
+  border: none;
+  font-size: 16px;
+  text-align: center;
+  outline: none;
+  box-sizing: border-box;
+  background: white;
+}
+
+/* BOTÃO */
+button {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: bold;
+  background: #2a5298;
+  color: white;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+#mensagem {
+  margin: 0;
+  font-size: 14px;
+  font-weight: bold;
+  color: #c40000;
+  display: none;
+}
+
+
+@keyframes aparecer {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+</style>
+
+</head>
+<body>
+
+<div class="card">
+  <input type="password" id="codigo" placeholder="Código da turma">
+  <button onclick="verificarCodigo()">Acessar</button>
+  <p id="mensagem"></p>
+</div>
+
+<script>
+function verificarCodigo() {
+  var campo = document.getElementById("codigo");
+  var mensagem = document.getElementById("mensagem");
+  var codigoDigitado = campo.value;
+
+  var turmas = {
+      ${mapa}
+  };
+
+  if (turmas[codigoDigitado]) {
+    window.open(turmas[codigoDigitado], "_blank");
+    campo.value = "";
+    mensagem.innerText = "";
+  } else {
+  mensagem.style.display = "block";
+  mensagem.innerText = "Código incorreto. Tente novamente";
+  campo.value = "";
+
+  setTimeout(() => {
+    mensagem.innerText = "";
+    mensagem.style.display = "none";
+  }, 3000);
+}
+}
+<\/script>
+
+</body>
+</html>`;
+;
+
+  let blob = new Blob([conteudo], { type: "text/plain" });
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "turmas.txt";
+  a.click();
+}
+</script>
+
+</body>
+</html>
